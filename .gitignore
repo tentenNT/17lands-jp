@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Data and cache
+data/raw/
+data/processed/
+data/cache/
+
+# Secrets
+.env
+.streamlit/secrets.toml
+
+# OS
+.DS_Store
+Thumbs.db
