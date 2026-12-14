@@ -8,12 +8,16 @@ from src.scryfall_client import get_card_image
 st.title("Card Data")
 st.caption("17Lands Japanese Analytics")
 
+
 st.markdown("""
 <style>
 .card-item {
     position: relative;
     display: block;
     margin-bottom: 8px;
+
+    /* このカード内でアンカー名を独立させる */
+    anchor-scope: --card-anchor;
     z-index: 1;
 }
 
@@ -28,17 +32,28 @@ st.markdown("""
     background: rgba(128, 128, 128, 0.06);
     cursor: default;
     overflow-wrap: anywhere;
+
+    /* カード名をアンカーにする */
+    anchor-name: --card-anchor;
 }
 
 .card-item:hover {
     z-index: 1000;
 }
 
+/* カード画像と統計情報をまとめる領域 */
 .card-preview {
-    position: absolute;
-    top: 50%;
-    width: 220px;
-    transform: translateY(-50%);
+    position: fixed;
+    position-anchor: --card-anchor;
+    width: 250px;
+    max-height: calc(100vh - 24px);
+    box-sizing: border-box;
+    padding: 8px;
+    overflow-y: auto;
+
+    background: #202020;
+    border-radius: 10px;
+
     visibility: hidden;
     opacity: 0;
     transition: opacity 0.15s ease;
@@ -50,26 +65,98 @@ st.markdown("""
     opacity: 1;
 }
 
+/* カード画像 */
 .card-preview img {
     display: block;
     width: 100%;
-    border-radius: 10px;
-    box-shadow: 0 5px 20px rgba(0, 0, 0, 0.4);
+    max-height: calc(100vh - 100px);
+    object-fit: contain;
+    border-radius: 6px;
 }
 
-/* 画像を右側に表示 */
+/* 統計情報の領域 */
+.card-stats {
+    padding: 8px 4px 2px;
+    color: #eeeeee;
+    font-size: 13px;
+}
+
+/* 統計情報の各行 */
+.stat-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 5px 2px;
+    border-bottom: 1px solid #444444;
+}
+
+.stat-row:last-child {
+    border-bottom: none;
+}
+
+/* 指標名と母数 */
+.stat-label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-weight: 600;
+}
+
+/* 母数 */
+.stat-sample {
+    font-size: 10px;
+    font-weight: normal;
+    color: #999999;
+}
+
+/* 指標の数値 */
+.stat-value {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+/* 右側に表示するカード */
 .preview-right .card-preview {
-    left: 100%;
+    position-area: right;
+    align-self: anchor-center;
     margin-left: 8px;
+    position-try-fallbacks: --above-right, --below-right;
 }
 
-/* 画像を左側に表示 */
+/* 左側に表示するカード */
 .preview-left .card-preview {
-    right: 100%;
+    position-area: left;
+    align-self: anchor-center;
     margin-right: 8px;
+    position-try-fallbacks: --above-left, --below-left;
+}
+
+/* 右側表示：上方向への代替配置 */
+@position-try --above-right {
+    position-area: top right;
+    align-self: end;
+}
+
+/* 右側表示：下方向への代替配置 */
+@position-try --below-right {
+    position-area: bottom right;
+    align-self: start;
+}
+
+/* 左側表示：上方向への代替配置 */
+@position-try --above-left {
+    position-area: top left;
+    align-self: end;
+}
+
+/* 左側表示：下方向への代替配置 */
+@position-try --below-left {
+    position-area: bottom left;
+    align-self: start;
 }
 </style>
 """, unsafe_allow_html=True)
+
 
 border_colors = {
     "白": "#D6D2B4",
@@ -206,9 +293,53 @@ if uploaded_file is not None:
                     if pd.notna(image_url):
                         safe_url = html.escape(str(image_url), quote=True)
 
+                        # 母数を3桁区切りで表示する
+                        def format_count(value):
+                            if pd.isna(value):
+                                return "N/A"
+                            try:
+                                return f"{int(float(value)):,}"
+                            except (ValueError, TypeError):
+                                return str(value)
+
+                        # 統計情報
+                        stats = [
+                            ("GIH WR", row["GIH WR"], "# " + format_count(row["# GIH"])),
+                            ("OH WR", row["OH WR"], "# " + format_count(row["# OH"])),
+                            ("ALSA", row["ALSA"], "# " + format_count(row["# Seen"])),
+                            ("IIH", row["IIH"], None),
+                        ]
+
+                        stats_html = ""
+
+                        for label, value, sample in stats:
+                            safe_label = html.escape(str(label))
+                            safe_value = html.escape(str(value))
+
+                            if sample is not None:
+                                safe_sample = html.escape(str(sample))
+                                sample_html = (
+                                    f'<span class="stat-sample">{safe_sample}</span>'
+                                )
+                            else:
+                                sample_html = ""
+
+                            stats_html += (
+                                '<div class="stat-row">'
+                                '<span class="stat-label">'
+                                f'{safe_label}'
+                                f'{sample_html}'
+                                '</span>'
+                                f'<span class="stat-value">{safe_value}</span>'
+                                '</div>'
+                            )
+
                         image_html = f"""
                         <div class="card-preview">
                             <img src="{safe_url}">
+                            <div class="card-stats">
+                                {stats_html}
+                            </div>
                         </div>
                         """
                     else:
