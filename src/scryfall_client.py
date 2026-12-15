@@ -103,7 +103,8 @@ def get_card_image(card_name):
                     image_uris.get("normal")
                     if image_uris else None
                 ),
-                "name_ja": card.get("printed_name") or card.get("name"),
+                "name_ja": card.get("printed_name"),
+                "rarity": card.get("rarity"),
                 "status": "found",
             }
 
@@ -112,6 +113,7 @@ def get_card_image(card_name):
                 "image": None,
                 "name_ja": None,
                 "status": "not_found",
+                "rarity": None,
             }
 
         else:
@@ -119,6 +121,7 @@ def get_card_image(card_name):
                 "image": None,
                 "name_ja": None,
                 "status": "error",
+                "rarity": None,
             }
 
     except requests.RequestException:
@@ -126,6 +129,7 @@ def get_card_image(card_name):
             "image": None,
             "name_ja": None,
             "status": "error",
+            "rarity": None,
         }
 
     if result["status"] != "error":

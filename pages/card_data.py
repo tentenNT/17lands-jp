@@ -25,13 +25,14 @@ CUSTOM_CSS = """
     align-items: center;
     font-size: 11px;
     gap: 6px;
-    min-height: 42px;
-    padding: 6px 9px;
+    min-height: 32px;
+    padding: 2px 9px;
     border: 1.5px solid;
     border-radius: 9px;
+    line-height: 1.1;
     overflow: hidden;
 
-    background-size: cover;
+    background-size: 120%;
     background-position: center 30%;
     color: white;
     text-shadow: 0 1px 3px black;
@@ -53,6 +54,16 @@ CUSTOM_CSS = """
     z-index: 1;
 }
 
+.card-name-tier {
+    position: relative;
+    z-index: 1;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.1;
+    color: #FFFFFF;
+    font-variant-numeric: tabular-nums;
+}
+
 .card-name-text {
     flex: 1;
     min-width: 0;
@@ -65,6 +76,22 @@ CUSTOM_CSS = """
     align-items: flex-end;
     flex-shrink: 0;
     gap: 1px;
+}
+
+.card-name-primary {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+}
+
+.card-name-tier {
+    position: relative;
+    z-index: 1;
+    font-size: 11px;
+    font-weight: 700;
+    color: #FFFFFF;
+    line-height: 1.2;
 }
 
 .card-name-gih {
@@ -80,6 +107,18 @@ CUSTOM_CSS = """
     line-height: 1.1;
     color: rgba(255, 255, 255, 1);
     font-variant-numeric: tabular-nums;
+}
+
+.card-name::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 5px;
+    background: var(--rarity-color);
+    border-radius: 9px 0 0 9px;
+    z-index: 1;
 }
 
 .card-item:hover {
@@ -210,6 +249,47 @@ CUSTOM_CSS = """
     position-area: bottom left;
     align-self: start;
 }
+
+/* Tier別カードギャラリー */
+.tier-gallery {
+    display: grid;
+    grid-template-columns: 42px repeat(7, minmax(0, 1fr));
+    gap: 0 6px;
+    width: 100%;
+}
+
+/* 色の見出し */
+.tier-header {
+    background: #555555;
+    text-align: center;
+    padding: 10px 2px;
+    font-weight: 600;
+    font-size: 11px;
+}
+
+/* Tierごとの行 */
+.tier-row {
+    display: contents;
+}
+
+/* 左側のTierラベル */
+.tier-label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #555555;
+    font-weight: 600;
+    font-size: 11px;
+    border-bottom: 1px solid #444444;
+}
+
+/* 各色のカード領域 */
+.tier-cell {
+    min-width: 0;
+    padding: 6px 0;
+    border-bottom: 1px solid #444444;
+}
+
 </style>
 """
 
@@ -232,6 +312,14 @@ BORDER_COLORS = {
     "無色": "#999999",
 }
 
+RARITY_COLORS = {
+    "common": "#000000",
+    "uncommon": "#B8C7D9",
+    "rare": "#D6A84B",
+    "mythic": "#E4773D",
+    "mythic rare": "#E4773D",
+}
+
 COLOR_GROUPS = [
     "白",
     "青",
@@ -251,6 +339,61 @@ def format_count(value):
         return f"{int(float(value)):,}"
     except (ValueError, TypeError):
         return str(value)
+
+
+def calculate_tiers(cards, sort_column):
+    """選択された指標を基準にTierを計算する。"""
+
+    values = pd.to_numeric(
+        cards[sort_column].astype(str)
+        .str.replace("%", "", regex=False)
+        .str.replace("pp", "", regex=False),
+        errors="coerce",
+    )
+
+    # ALSAは低いほど高評価
+    if sort_column == "ALSA":
+        values = -values
+
+    mean = values.mean()
+    std = values.std(ddof=0)
+
+    if pd.isna(std) or std == 0:
+        return pd.Series("N/A", index=cards.index)
+
+    z_scores = (values - mean) / std
+
+    def get_tier(z):
+        if pd.isna(z):
+            return "N/A"
+        elif z >= 2.00:
+            return "A+"
+        elif z >= 1.67:
+            return "A"
+        elif z >= 1.33:
+            return "A-"
+        elif z >= 1.00:
+            return "B+"
+        elif z >= 0.67:
+            return "B"
+        elif z >= 0.33:
+            return "B-"
+        elif z >= 0:
+            return "C+"
+        elif z >= -0.33:
+            return "C"
+        elif z >= -0.67:
+            return "C-"
+        elif z >= -1.00:
+            return "D+"
+        elif z >= -1.33:
+            return "D"
+        elif z >= -1.67:
+            return "D-"
+        else:
+            return "F"
+
+    return z_scores.apply(get_tier)
 
 
 def build_stats_html(row):
@@ -316,6 +459,9 @@ def build_card_html(row, border_color, preview_position, sort_column):
     )
 
     safe_name = html.escape(str(card_name))
+    # レアリティに応じた色を取得
+    rarity = str(row.get("Rarity", "")).strip().lower()
+    rarity_color = RARITY_COLORS.get(rarity, "#999999")
 
     gih_wr = (
         str(row["GIH WR"])
@@ -323,6 +469,8 @@ def build_card_html(row, border_color, preview_position, sort_column):
         else "N/A"
     )
     safe_gih_wr = html.escape(gih_wr)
+
+    gih_tier = html.escape(str(row["_gih_tier"]))
 
     # 並べ替え指標の値
     sort_value = (
@@ -366,10 +514,14 @@ def build_card_html(row, border_color, preview_position, sort_column):
         f'<div class="card-item {preview_position}">'
         f'<div class="card-name" '
         f'style="border-color: {border_color}; '
+        f'--rarity-color: {rarity_color}; '
         f'background-image: url({safe_url});">'
         f'<span class="card-name-text">{safe_name}</span>'
         f'<div class="card-name-stats">'
+        f'<div class="card-name-primary">'
+        f'<span class="card-name-tier">{gih_tier}</span>'
         f'<span class="card-name-gih">{safe_gih_wr}</span>'
+        f'</div>'
         f'{sort_html}'
         f'</div>'
         f'</div>'
@@ -398,11 +550,10 @@ def fetch_card_images(names, progress, status):
 
 
 def render_gallery(cards, BORDER_COLORS):
-    """色別にカードを分類し、ギャラリーを表示する。"""
+    """Tier別・色別にカードを分類して表示する。"""
 
     st.subheader("Card Gallery")
 
-    # 並べ替え条件
     sort_options = {
         "GIH WR（高い順）": ("GIH WR", False),
         "OH WR（高い順）": ("OH WR", False),
@@ -417,7 +568,9 @@ def render_gallery(cards, BORDER_COLORS):
 
     sort_column, ascending = sort_options[sort_label]
 
-    # 数値として並べ替える
+    cards = cards.copy()
+
+    # 数値として並べ替え
     sort_values = pd.to_numeric(
         cards[sort_column].astype(str)
         .str.replace("%", "", regex=False)
@@ -425,9 +578,10 @@ def render_gallery(cards, BORDER_COLORS):
         errors="coerce",
     )
 
+    cards["_sort_value"] = sort_values
+
     cards = (
-        cards.assign(_sort_value=sort_values)
-        .sort_values(
+        cards.sort_values(
             by="_sort_value",
             ascending=ascending,
             na_position="last",
@@ -436,39 +590,101 @@ def render_gallery(cards, BORDER_COLORS):
         .drop(columns="_sort_value")
     )
 
-    # 色ごとに分類
+    # GIH WR基準のTier（カード枠内表示用）
+    cards["_gih_tier"] = calculate_tiers(
+        cards,
+        "GIH WR",
+    )
+
+    # 選択中の指標基準のTier（行表示用）
+    cards["_tier"] = calculate_tiers(
+        cards,
+        sort_column,
+    )
+
+    # 色別に分類
     grouped_cards = group_cards_by_color(cards)
 
-    # 7列のギャラリーを表示
-    columns = st.columns(7)
+    # Tierごと・色ごとにカードを分類
+    tier_order = [
+        "A+", "A", "A-",
+        "B+", "B", "B-",
+        "C+", "C", "C-",
+        "D+", "D", "D-",
+        "F", "N/A",
+    ]
 
-    for column, (color_name, card_list) in zip(
-        columns, grouped_cards.items()
-    ):
-        with column:
-            st.subheader(color_name)
-            st.caption(f"{len(card_list)}枚")
+    tier_groups = {
+        tier: {
+            color: [] for color in COLOR_GROUPS
+        }
+        for tier in tier_order
+    }
 
-            # カード画像の表示方向を決定
+    for color_name, card_list in grouped_cards.items():
+        for row in card_list:
+            tier = row["_tier"]
+            tier_groups[tier][color_name].append(row)
+
+    # HTML生成
+    gallery_html = '<div class="tier-gallery">'
+
+    # ヘッダー
+    gallery_html += '<div class="tier-header"></div>'
+
+    for color_name in COLOR_GROUPS:
+        gallery_html += (
+            f'<div class="tier-header">'
+            f'{html.escape(color_name)}'
+            f'</div>'
+        )
+
+    # Tierごとの行
+    for tier in tier_order:
+
+        # カードがないTierは表示しない
+        if not any(tier_groups[tier].values()):
+            continue
+
+        gallery_html += '<div class="tier-row">'
+
+        # 左側のTierラベル
+        gallery_html += (
+            f'<div class="tier-label">'
+            f'{tier}'
+            f'</div>'
+        )
+
+        # 色ごとのカード
+        for color_name in COLOR_GROUPS:
+
             preview_position = (
                 "preview-right"
                 if color_name in ["白", "青", "黒", "赤"]
                 else "preview-left"
             )
 
-            for row in card_list:
-                card_html = build_card_html(
+            gallery_html += '<div class="tier-cell">'
+
+            for row in tier_groups[tier][color_name]:
+
+                gallery_html += build_card_html(
                     row,
                     BORDER_COLORS[color_name],
                     preview_position,
                     sort_column,
                 )
 
-                st.markdown(
-                    card_html,
-                    unsafe_allow_html=True
-                )
+            gallery_html += '</div>'
 
+        gallery_html += '</div>'
+
+    gallery_html += '</div>'
+
+    st.markdown(
+        gallery_html,
+        unsafe_allow_html=True,
+    )
 
 def handle_image_fetch(df):
     """画像取得ボタンと取得処理を管理する。"""
@@ -493,6 +709,10 @@ def handle_image_fetch(df):
 
         df["Image Status"] = [
             r["status"] for r in results
+        ]
+
+        df["Rarity"] = [
+            r["rarity"] for r in results
         ]
 
         st.session_state["card_data"] = df
