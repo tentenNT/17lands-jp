@@ -4,6 +4,8 @@ import html
 
 from src.scryfall_client import get_card_image
 
+st.set_page_config(layout="wide")
+
 CUSTOM_CSS = """
 <style>
 .card-item {
@@ -17,19 +19,67 @@ CUSTOM_CSS = """
 }
 
 .card-name {
-    display: block;
+    position: relative;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    gap: 6px;
+    min-height: 42px;
     padding: 6px 9px;
     border: 1.5px solid;
     border-radius: 9px;
-    font-size: 12px;
-    line-height: 1.4;
-    color: inherit;
-    background: rgba(128, 128, 128, 0.06);
-    cursor: default;
-    overflow-wrap: anywhere;
+    overflow: hidden;
 
-    /* カード名をアンカーにする */
+    background-size: cover;
+    background-position: center 30%;
+    color: white;
+    text-shadow: 0 1px 3px black;
+    /* ポップアップの位置基準として登録 */
     anchor-name: --card-anchor;
+}
+
+.card-name::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+}
+
+.card-name-text,
+.card-name-gih,
+.card-name-sort {
+    position: relative;
+    z-index: 1;
+}
+
+.card-name-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.card-name-stats {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    flex-shrink: 0;
+    gap: 1px;
+}
+
+.card-name-gih {
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    line-height: 1.2;
+}
+
+.card-name-sort {
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.1;
+    color: rgba(255, 255, 255, 1);
+    font-variant-numeric: tabular-nums;
 }
 
 .card-item:hover {
@@ -71,43 +121,54 @@ CUSTOM_CSS = """
 
 /* 統計情報の領域 */
 .card-stats {
-    padding: 8px 4px 2px;
+    padding: 5px 0 0 0;
     color: #eeeeee;
-    font-size: 13px;
+    font-size: 11px;
 }
 
-/* 統計情報の各行 */
-.stat-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 5px 2px;
-    border-bottom: 1px solid #444444;
+/* 4列のグリッド */
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0px;
 }
 
-.stat-row:last-child {
-    border-bottom: none;
-}
-
-/* 指標名と母数 */
-.stat-label {
+/* 各指標 */
+.stat-cell {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    font-weight: 600;
+    align-items: center;
+    text-align: center;
+    min-width: 0;
+    gap: 0px;
+    line-height: 1.15;
 }
 
-/* 母数 */
-.stat-sample {
-    font-size: 10px;
-    font-weight: normal;
-    color: #999999;
+/* 指標名 */
+.stat-label {
+    font-size: 9px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    line-height: 1;
 }
 
 /* 指標の数値 */
 .stat-value {
+    font-size: 11px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    line-height: 1.2;
+}
+
+/* 母数 */
+.stat-sample {
+    font-size: 9px;
+    color: #999999;
+    white-space: nowrap;
+    min-height: 0;
+    line-height: 1;
 }
 
 /* 右側に表示するカード */
@@ -167,7 +228,7 @@ BORDER_COLORS = {
     "黒": "#888888",
     "赤": "#D66B60",
     "緑": "#65A477",
-    "マルチカラー": "#C9A34E",
+    "マルチ": "#C9A34E",
     "無色": "#999999",
 }
 
@@ -177,16 +238,15 @@ COLOR_GROUPS = [
     "黒",
     "赤",
     "緑",
-    "マルチカラー",
+    "マルチ",
     "無色",
 ]
 
 
+# 母数を3桁区切りで表示する
 def format_count(value):
-    """数値を3桁区切りでフォーマットする。"""
     if pd.isna(value):
         return "N/A"
-
     try:
         return f"{int(float(value)):,}"
     except (ValueError, TypeError):
@@ -196,11 +256,12 @@ def format_count(value):
 def build_stats_html(row):
     """カードの統計情報をHTMLに変換する。"""
 
+    # 統計情報
     stats = [
-        ("GIH WR", row["GIH WR"], "# " + format_count(row["# GIH"])),
-        ("OH WR", row["OH WR"], "# " + format_count(row["# OH"])),
-        ("ALSA", row["ALSA"], "# " + format_count(row["# Seen"])),
-        ("IIH", row["IIH"], None),
+        ("GIH WR", row["GIH WR"], f'n={format_count(row["# GIH"])}'),
+        ("OH WR", row["OH WR"], f'n={format_count(row["# OH"])}'),
+        ("ALSA", row["ALSA"], f'n={format_count(row["# Seen"])}'),
+        ("IIH", row["IIH"], ""),
     ]
 
     stats_html = ""
@@ -208,22 +269,13 @@ def build_stats_html(row):
     for label, value, sample in stats:
         safe_label = html.escape(str(label))
         safe_value = html.escape(str(value))
-
-        if sample is not None:
-            safe_sample = html.escape(str(sample))
-            sample_html = (
-                f'<span class="stat-sample">{safe_sample}</span>'
-            )
-        else:
-            sample_html = ""
+        safe_sample = html.escape(str(sample))
 
         stats_html += (
-            '<div class="stat-row">'
-            '<span class="stat-label">'
-            f'{safe_label}'
-            f'{sample_html}'
-            '</span>'
+            '<div class="stat-cell">'
+            f'<span class="stat-label">{safe_label}</span>'
             f'<span class="stat-value">{safe_value}</span>'
+            f'<span class="stat-sample">{safe_sample}</span>'
             '</div>'
         )
 
@@ -248,13 +300,13 @@ def group_cards_by_color(cards):
         elif color in ["", "nan", "None"]:
             color_name = "無色"
         else:
-            color_name = "マルチカラー"
+            color_name = "マルチ"
 
         grouped_cards[color_name].append(row)
 
     return grouped_cards
 
-def build_card_html(row, border_color, preview_position):
+def build_card_html(row, border_color, preview_position, sort_column):
     """カード1枚分のHTMLを生成する。"""
 
     card_name = (
@@ -264,6 +316,22 @@ def build_card_html(row, border_color, preview_position):
     )
 
     safe_name = html.escape(str(card_name))
+
+    gih_wr = (
+        str(row["GIH WR"])
+        if pd.notna(row["GIH WR"])
+        else "N/A"
+    )
+    safe_gih_wr = html.escape(gih_wr)
+
+    # 並べ替え指標の値
+    sort_value = (
+        str(row[sort_column])
+        if pd.notna(row[sort_column])
+        else "N/A"
+    )
+
+    safe_sort_value = html.escape(sort_value)
 
     image_url = row["Image"]
 
@@ -276,18 +344,34 @@ def build_card_html(row, border_color, preview_position):
         <div class="card-preview">
             <img src="{safe_url}">
             <div class="card-stats">
-                {stats_html}
+                <div class="stats-grid">
+                    {stats_html}
+                </div>
             </div>
         </div>
         """
     else:
         image_html = ""
 
+    sort_html = ""
+
+    if sort_column != "GIH WR":
+        sort_html = (
+            f'<span class="card-name-sort">'
+            f'{safe_sort_value}'
+            f'</span>'
+        )
+
     return (
         f'<div class="card-item {preview_position}">'
         f'<div class="card-name" '
-        f'style="border-color: {border_color};">'
-        f'{safe_name}'
+        f'style="border-color: {border_color}; '
+        f'background-image: url({safe_url});">'
+        f'<span class="card-name-text">{safe_name}</span>'
+        f'<div class="card-name-stats">'
+        f'<span class="card-name-gih">{safe_gih_wr}</span>'
+        f'{sort_html}'
+        f'</div>'
         f'</div>'
         f'{image_html}'
         f'</div>'
@@ -318,6 +402,41 @@ def render_gallery(cards, BORDER_COLORS):
 
     st.subheader("Card Gallery")
 
+    # 並べ替え条件
+    sort_options = {
+        "GIH WR（高い順）": ("GIH WR", False),
+        "OH WR（高い順）": ("OH WR", False),
+        "ALSA（低い順）": ("ALSA", True),
+        "IIH（高い順）": ("IIH", False),
+    }
+
+    sort_label = st.selectbox(
+        "並べ替え",
+        options=list(sort_options.keys()),
+    )
+
+    sort_column, ascending = sort_options[sort_label]
+
+    # 数値として並べ替える
+    sort_values = pd.to_numeric(
+        cards[sort_column].astype(str)
+        .str.replace("%", "", regex=False)
+        .str.replace("pp", "", regex=False),
+        errors="coerce",
+    )
+
+    cards = (
+        cards.assign(_sort_value=sort_values)
+        .sort_values(
+            by="_sort_value",
+            ascending=ascending,
+            na_position="last",
+            kind="stable",
+        )
+        .drop(columns="_sort_value")
+    )
+
+    # 色ごとに分類
     grouped_cards = group_cards_by_color(cards)
 
     # 7列のギャラリーを表示
@@ -341,7 +460,8 @@ def render_gallery(cards, BORDER_COLORS):
                 card_html = build_card_html(
                     row,
                     BORDER_COLORS[color_name],
-                    preview_position
+                    preview_position,
+                    sort_column,
                 )
 
                 st.markdown(
