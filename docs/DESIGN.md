@@ -99,7 +99,10 @@ pack_card_ 列から draft×pack ごとに最大ピック番号を取る集計�
 
 - 対象は「17Lands game data に現れたカード」= 実際にドラフトで流れるプール。
   Scryfall のセット検索だけだとボーナスシート（TLA なら子セット TLE）を落とすため、
-  ETL は子セット（parent_set_code 一致の eternal 等）も取り込む
+  ETL は子セット（parent_set_code 一致の eternal / masterpiece 等）も取り込む。
+  TRK の Stardates（SDS, masterpiece）を落とすと日本語名が欠けレアリティもずれる。
+  17Lands 名と Scryfall 名の表記ゆれ（例: "All Good Things . . ."）は
+  句読点まわりの空白を寄せた正規化キーで照合する（`src/card_mapper.py`）
 - 色×レアリティ枚数、マナカーブ（色別）、キーワード頻度
 - 役割タグ: 英語オラクルテキストへの正規表現で 除去/バウンス/打ち消し/
   ドロー/トークン/加速/保護/トリック を自動判定。自動判定は候補であり、

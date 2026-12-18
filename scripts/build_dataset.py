@@ -35,6 +35,8 @@ import numpy as np
 import pandas as pd
 import requests
 
+from src.card_mapper import build_pool_name_index, match_pool_name
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 RAW_DIR = BASE_DIR / "data" / "raw"
 PROCESSED_DIR = BASE_DIR / "data" / "processed"
@@ -179,15 +181,25 @@ def _face(card: dict, key: str):
     return faces[0].get(key) if faces else None
 
 
+# ドラフトプールに混ざる子セットの set_type。
+# eternal: TLA の TLE 等のボーナスシート / masterpiece: TRK の SDS（Stardates）等
+RELATED_SET_TYPES = ("eternal", "expansion", "draft_innovation", "masterpiece")
+
+
+def filter_related_set_codes(sets: list[dict], set_code: str) -> list[str]:
+    """Scryfall セット一覧から、対象セットの子セットコードを抜き出す。"""
+    return [
+        s["code"] for s in sets
+        if s.get("parent_set_code") == set_code.lower()
+        and s.get("set_type") in RELATED_SET_TYPES
+    ]
+
+
 def related_set_codes(set_code: str) -> list[str]:
-    """ボーナスシート等の子セット（parent_set_code が一致する eternal 等）を返す。"""
+    """ボーナスシート等の子セット（parent_set_code が一致する eternal / masterpiece 等）を返す。"""
     r = requests.get("https://api.scryfall.com/sets", headers=HEADERS, timeout=30)
     r.raise_for_status()
-    return [
-        s["code"] for s in r.json().get("data", [])
-        if s.get("parent_set_code") == set_code.lower()
-        and s.get("set_type") in ("eternal", "expansion", "draft_innovation")
-    ]
+    return filter_related_set_codes(r.json().get("data", []), set_code)
 
 
 def fetch_ja_by_oracle(oracle_id: str) -> dict:
@@ -227,11 +239,18 @@ def build_cards(set_code: str, pool_names: list[str]) -> pd.DataFrame:
     en = en_unique
     ja_by_oracle = {c["oracle_id"]: c for c in ja if c.get("oracle_id")}
     pool = set(pool_names)
+    pool_exact, pool_norm = build_pool_name_index(pool_names)
+    used_pool: set[str] = set()
 
     rows = []
     for c in en:
         front = c["name"].split(" // ")[0]
-        name17 = c["name"] if c["name"] in pool else front
+        # 完全一致を優先し、表記ゆれ（句読点まわりの空白等）は正規化キーで寄せる
+        matched = match_pool_name([c["name"], front], pool_exact, pool_norm)
+        in_pool = matched is not None and matched not in used_pool
+        name17 = matched if in_pool else front
+        if in_pool:
+            used_pool.add(matched)
         j = ja_by_oracle.get(c.get("oracle_id"), {})
         colors = "".join(c.get("colors") or (_face(c, "colors") or []))
         rows.append({
@@ -256,7 +275,7 @@ def build_cards(set_code: str, pool_names: list[str]) -> pd.DataFrame:
             "booster": bool(c.get("booster")),
             "collector_number": c.get("collector_number"),
             "is_basic_land": front in BASIC_LANDS,
-            "in_17lands_pool": name17 in pool,
+            "in_17lands_pool": in_pool,
         })
     df = pd.DataFrame(rows)
     # 日本語印刷がセット内に無いカードは oracle_id で他セットの日本語版を探す
