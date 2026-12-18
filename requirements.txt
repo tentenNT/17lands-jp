@@ -1,5 +1,6 @@
-streamlit
-pandas
-requests
-pyarrow
-Pillow
+streamlit>=1.40
+pandas>=2.2
+requests>=2.32
+pyarrow>=17
+Pillow>=10
+altair>=5
